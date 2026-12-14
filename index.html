@@ -9186,10 +9186,10 @@ async function enviarGasto() {
 async function renderGastos() {
   if (!STATE.user?.puede_ver_gastos) { html(`<div class="empty-state"><i class="ti ti-lock" aria-hidden="true"></i><p>No tienes acceso a Gastos.</p></div>`); return; }
   const F = STATE._gsF = STATE._gsF || (() => { const h = new Date(); return { desde: isoLocal(new Date(h.getFullYear(), h.getMonth(), 1)), hasta: isoLocal(h), emp: '', pry: '', per: 'mes' }; })();
+  const todos = await (STATE._gsTodos && Date.now() - STATE._gsTodosEn < 30000 ? STATE._gsTodos : api('GET', '/gastos').then(r => { STATE._gsTodos = r || []; STATE._gsTodosEn = Date.now(); return STATE._gsTodos; }));
+  rangoProyectoGastos(F, todos);   // "Todo el proyecto": el rango sale de sus gastos, aunque abarque varios meses
   const q = new URLSearchParams({ desde: F.desde, hasta: F.hasta, ...(F.emp ? { empleado_id: F.emp } : {}), ...(F.pry ? { proyecto_id: F.pry } : {}) });
-  const [todos, filas] = await Promise.all([
-    STATE._gsTodos && Date.now() - STATE._gsTodosEn < 30000 ? STATE._gsTodos : api('GET', '/gastos').then(r => { STATE._gsTodos = r || []; STATE._gsTodosEn = Date.now(); return STATE._gsTodos; }),
-    api('GET', `/gastos?${q}`).then(r => r || [])]);
+  const filas = await api('GET', `/gastos?${q}`).then(r => r || []);
   const personas = [...new Map((todos || []).map(g => [g.empleado_id, g.empleado])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
   const proyectos = [...new Map((todos || []).filter(g => g.proyecto_id).map(g => [g.proyecto_id, g.proyecto])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
   const total = filas.reduce((t, g) => t + g.monto, 0);
@@ -9200,10 +9200,10 @@ async function renderGastos() {
   const PER = [['mes', 'Este mes'], ['anterior', 'Mes pasado'], ['30', 'Últimos 30 días'], ['anio', 'Este año']];
   html(`
     <div class="gs-filtros">
-      <div class="gs-pers">${PER.map(([k, t]) => `<button class="gs-chip ${F.per === k ? 'on' : ''}" onclick="periodoGastos('${k}')">${t}</button>`).join('')}</div>
+      <div class="gs-pers">${F.pry ? `<button class="gs-chip ${F.per === 'proyecto' ? 'on' : ''}" onclick="STATE._gsF.per='proyecto';renderGastos()">Todo el proyecto</button>` : ''}${PER.map(([k, t]) => `<button class="gs-chip ${F.per === k ? 'on' : ''}" onclick="periodoGastos('${k}')">${t}</button>`).join('')}</div>
       <div class="gs-rango"><input type="date" class="field-input" value="${F.desde}" onchange="STATE._gsF.desde=this.value;STATE._gsF.per='';renderGastos()"><span>al</span><input type="date" class="field-input" value="${F.hasta}" onchange="STATE._gsF.hasta=this.value;STATE._gsF.per='';renderGastos()"></div>
       <select class="field-select" onchange="STATE._gsF.emp=this.value;renderGastos()"><option value="">Todos los colaboradores</option>${personas.map(([id, n]) => `<option value="${id}" ${F.emp === id ? 'selected' : ''}>${escHtml(n)}</option>`).join('')}</select>
-      <select class="field-select" onchange="STATE._gsF.pry=this.value;renderGastos()"><option value="">Todos los proyectos</option>${proyectos.map(([id, n]) => `<option value="${id}" ${F.pry === id ? 'selected' : ''}>${escHtml(n)}</option>`).join('')}</select>
+      <select class="field-select" onchange="elegirProyectoGastos(this.value)"><option value="">Todos los proyectos</option>${proyectos.map(([id, n]) => `<option value="${id}" ${F.pry === id ? 'selected' : ''}>${escHtml(n)}</option>`).join('')}</select>
       <button class="btn btn-primary btn-sm" onclick="ejecutarConCarga(this, descargarExcelGastos, 'Generando…')"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i> Descargar Excel</button>
     </div>
     <div class="stats-grid">
@@ -9224,6 +9224,16 @@ async function renderGastos() {
           <td class="td-action"><button class="btn btn-ghost btn-sm" title="Borrar (registro equivocado)" onclick="ejecutarConCarga(this, () => borrarGasto(${g.id}))"><i class="ti ti-trash" aria-hidden="true"></i></button></td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty-state"><i class="ti ti-receipt-off" aria-hidden="true"></i><p>Sin gastos en este periodo</p></div>'}
     </div>`);
+}
+// Al elegir un proyecto se ve completo (todos sus gastos, sin importar el mes); al quitarlo, vuelve a "Este mes"
+function elegirProyectoGastos(pid) {
+  const F = STATE._gsF; F.pry = pid;
+  if (pid) { F.per = 'proyecto'; renderGastos(); } else periodoGastos('mes');
+}
+function rangoProyectoGastos(F, todos) {
+  if (!F.pry || F.per !== 'proyecto') return;
+  const fechas = (todos || []).filter(g => g.proyecto_id === F.pry).map(g => String(g.fecha).slice(0, 10)).sort();
+  if (fechas.length) { F.desde = fechas[0]; F.hasta = fechas[fechas.length - 1]; }
 }
 function periodoGastos(k) {
   const h = new Date(), F = STATE._gsF; let a = new Date(h), b = new Date(h);
