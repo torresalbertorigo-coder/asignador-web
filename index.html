@@ -12438,7 +12438,7 @@ function crearDatosTutorial() {
       vehiculo_requerido_resumen: [], vehiculo_requerido_items: [], vehiculo_asignado_ids: [], no_requiere_vehiculo: true,
       pausas_resumen: [], reprogramaciones_resumen: [], latitud: null, longitud: null,
     },
-    checadas: [], inactividad: [], incidencias: 0, habilidades: {}, historial: {}, certificados: [],
+    checadas: [], inactividad: [], incidencias: 0, gastos: 0, habilidades: {}, historial: {}, certificados: [],
     notificaciones: [{ id: 999001, tipo: 'asignacion', titulo: 'Nuevo proyecto asignado: PRÁCTICA · Inspección de prueba',
       mensaje: 'Aguascalientes · proyecto de práctica', leida: false, entidad_tipo: 'proyecto', entidad_id: TUT_ID, fecha: new Date().toISOString() }],
   };
@@ -12482,6 +12482,7 @@ function respuestaTutorial(metodo, ruta, cuerpo, query) {
     return [201, { solicitud_id: 'TUT', dias: 1 }];
   }
   if (ruta === '/incidencias' || ruta.startsWith('/incidencias')) { t.incidencias++; return [201, { id: 'TUT-INC' }]; }
+  if (ruta === '/gastos' && metodo === 'POST') { t.gastos++; return [201, { id: 'TUT-G' + t.gastos, ...(cuerpo || {}) }]; }
   if (/\/encuesta$/.test(ruta)) { t.habilidades = { ...(cuerpo?.habilidades || {}) }; t.historial = { ...(cuerpo?.historial_habilidades || {}) }; return json({ mensaje: 'ok' }); }
   if (/\/certificados$/.test(ruta) && metodo === 'POST') {
     t.certificados.push({ nombre: query.get('nombre'), tipo: query.get('tipo'), institucion: query.get('institucion'),
@@ -12518,22 +12519,35 @@ function desactivarInterceptor() {
 // sel: lo que se ilumina (el primero visible de la lista). avanza: 'click' (al tocarlo),
 // 'boton' (botón Siguiente) o una función que se revisa hasta que sea verdadera.
 const nav = sec => [`.mobile-nav-item[data-sec="${sec}"]`, `.nav-item[data-sec="${sec}"]`, '.topbar-menu-btn'];
+const tile = sec => [`.ini-tile[onclick="showSection('${sec}')"]`, ...nav(sec)];
 const T = () => STATE.tutorial.datos;
+const enInicio = () => STATE._seccion === 'inicio' && !document.getElementById('panel-overlay')?.classList.contains('open');
+const pasoVolverInicio = texto => ({ sel: ['#btn-atras'], titulo: 'Regresa a Inicio', texto: texto || 'Toca la flecha <strong>←</strong> hasta llegar a Inicio. También funciona el <strong>gesto de atrás</strong> de tu celular.', avanza: enInicio });
 const PASOS_TUTORIAL = [
   { titulo: 'Bienvenido a WorkSync', texto: 'Vamos a practicar con un <strong>proyecto ficticio</strong>. Nada de lo que hagas aquí se guarda, así que equivócate con confianza.<br><br>Toca lo que se ilumine para avanzar.', avanza: 'boton', boton: 'Empezar' },
-  { sel: nav('mis-asignaciones'), titulo: 'Tus proyectos', texto: 'Aquí aparecen los proyectos a los que te asignan. Toca <strong>Mis Asignaciones</strong>.', avanza: 'click' },
+  { sel: ['.ini-wrap'], titulo: 'Tu pantalla de Inicio', texto: 'Todo se hace desde aquí: arriba ves <strong>qué toca hoy</strong> (tu proyecto y si debes checar) y abajo las <strong>tarjetas</strong> para cada actividad. En cualquier pantalla, la flecha <strong>←</strong> o el gesto de atrás te regresan.', avanza: 'boton' },
+  { sel: tile('mis-asignaciones'), titulo: 'Tus proyectos', texto: 'Aquí aparecen los proyectos a los que te asignan. Toca <strong>Mis proyectos</strong>.', avanza: 'click' },
   { sel: [`[onclick*="verProyectoTecnico('${TUT_ID}')"]`], titulo: 'Abre el proyecto', texto: 'Este es tu proyecto de práctica. Tócalo para ver sus detalles.', avanza: 'click' },
-  { sel: ['#ini-ok', `button[onclick*="confirmarInicioProyecto('${TUT_ID}'"]`], titulo: 'Inicia al salir o al llegar', texto: 'Cuando el equipo ya vaya en camino o esté en sitio, dale <strong>Iniciar proyecto</strong>, marca la confirmación y toca <strong>Sí, iniciar hoy</strong>. <em>Es muy importante no olvidarlo.</em>', avanza: () => !!T().proyecto.fecha_inicio_real },
-  { sel: ['#panel-footer button[onclick*="checador"]', `button[onclick*="showSection('checador')"]`, ...nav('checador')], titulo: 'Ahora el checador', texto: 'Ve al <strong>checador</strong> para marcar tu entrada.', avanza: () => document.getElementById('btn-checar') },
+  { sel: ['#ini-ok:not(:checked)', '#ini-confirmar', `button[onclick*="confirmarInicioProyecto('${TUT_ID}'"]`], titulo: 'Inicia al salir o al llegar', texto: 'Cuando el equipo ya vaya en camino o esté en sitio, dale <strong>Iniciar proyecto</strong>, marca la confirmación y toca <strong>Sí, iniciar hoy</strong>. <em>Es muy importante no olvidarlo.</em>', avanza: () => !!T().proyecto.fecha_inicio_real },
+  pasoVolverInicio(),
+  { sel: ['.ini-check'], titulo: 'Checar entrada', texto: 'Esta tarjeta te dice qué toca hoy: <strong>checar entrada o salida</strong>, o si tienes descanso o standby. Tócala.', avanza: () => document.getElementById('btn-checar') },
   { sel: ['#btn-checar'], titulo: 'Marca tu entrada', texto: 'Un solo toque registra tu <strong>entrada</strong> con la hora exacta. Tócalo.', avanza: () => T().checadas.length >= 1 },
   { sel: ['#btn-checar'], titulo: 'Y tu salida', texto: 'Al terminar tu jornada, el mismo botón marca tu <strong>salida</strong>. Tócalo.', avanza: () => T().checadas.length >= 2 },
   { sel: ['#lnk-chk-manual'], titulo: '¿Se te olvidó checar?', texto: 'Si se te pasó o no había señal, usa este enlace: pones la hora real y el motivo. Queda marcado como <strong>manual</strong> y lo ve tu gerente.', avanza: 'boton' },
-  { sel: ['#btn-reportar-inact'], titulo: 'Días sin trabajo', texto: 'Si un día no se trabajó, repórtalo aquí: <strong>Descanso</strong> (día libre) o <strong>Standby</strong> (en sitio sin poder trabajar: clima, cliente, permisos). Toca <strong>Reportar</strong>.', avanza: () => document.getElementById('form-inact')?.style.display === 'block' },
+  { sel: ['#btn-reportar-inact'], titulo: 'Días de descanso', texto: 'Si te toca un <strong>día de descanso</strong>, repórtalo aquí. Ese día la app ya no te pedirá checar.<br><br><em>El <strong>standby</strong> (fuiste o ibas a ir a sitio, pero no se pudo avanzar por clima, permisos o el cliente) se marca en <strong>Avance de obra</strong>, junto con la nota del día.</em><br><br>Toca <strong>Reportar</strong>.', avanza: () => document.getElementById('form-inact')?.style.display === 'block' },
   { sel: ['#form-inact'], titulo: 'Envíalo para aprobación', texto: 'Elige el tipo, escribe el motivo y toca <strong>Enviar para aprobación</strong>. Tu gerente lo aprueba o rechaza.', avanza: () => T().inactividad.length >= 1 },
-  { sel: nav('reportar'), titulo: 'Incidencias', texto: 'Si pasa algo en campo (equipo dañado, accidente, clima), se reporta en <strong>Reportar</strong>. Tócalo.', avanza: 'click' },
-  { sel: ['#form-reportar'], titulo: 'Haz un reporte de prueba', texto: 'Llena el tipo, la severidad y una descripción breve, y toca <strong>Enviar reporte</strong>.', avanza: () => T().incidencias >= 1 },
-  { sel: nav('mi-gantt'), opcional: true, titulo: 'Tu calendario', texto: 'En <strong>Mi Calendario</strong> ves tus días asignados del mes. Tócalo.', avanza: 'click' },
-  { sel: ['.nav-item[data-sec="mi-perfil"]', '.user-menu-trigger'], titulo: 'Tu perfil', texto: 'Ahora lo más importante: tu perfil. Toca aquí.', avanza: () => STATE._seccion === 'mi-perfil' || document.getElementById('user-menu-dropdown')?.classList.contains('open') },
+  pasoVolverInicio(),
+  { sel: tile('gasto'), titulo: 'Tus gastos', texto: 'Gasolina, comida, hospedaje… se registran al momento. Toca <strong>Registrar gasto</strong>.', avanza: () => STATE._seccion === 'gasto' },
+  { sel: ['.gs-conceptos'], titulo: '¿En qué gastaste?', texto: 'Elige el <strong>concepto</strong>. El proyecto activo ya viene marcado más abajo.', avanza: () => !!STATE._gasto?.concepto },
+  { sel: ['.gs-monto'], titulo: '¿Cuánto?', texto: 'Escribe la <strong>cantidad</strong>.', avanza: () => parseFloat(String(document.getElementById('gs-monto')?.value || '').replace(',', '.')) > 0 && Date.now() - (STATE.tutorial._tecleo = STATE.tutorial._tecleo || Date.now()) > 1500 },
+  { sel: ['.gs-enviar'], titulo: 'Registra', texto: 'Toca <strong>Registrar gasto</strong>.<br><em>Después de finalizar un proyecto, sigue apareciendo 3 días para los gastos del regreso.</em>', avanza: () => T().gastos >= 1 },
+  pasoVolverInicio(),
+  { sel: tile('reportar'), titulo: 'Incidencias', texto: 'Si pasa algo en campo (equipo dañado, accidente, acceso al sitio), se reporta en <strong>Reportar</strong>. Tócalo.', avanza: () => STATE._seccion === 'reportar' },
+  { sel: ['#form-reportar'], titulo: 'Haz un reporte de prueba', texto: 'Llena el tipo, la severidad y una descripción breve, y toca <strong>Enviar reporte</strong>. A tu gerente le llega un aviso.', avanza: () => T().incidencias >= 1 },
+  pasoVolverInicio(),
+  { sel: tile('mi-gantt'), opcional: true, titulo: 'Tu calendario', texto: 'En <strong>Mi calendario</strong> ves tus proyectos en curso y los que vienen. Tócalo.', avanza: () => STATE._seccion === 'mi-gantt' },
+  { ...pasoVolverInicio(), opcional: true },
+  { sel: [...tile('mi-perfil'), '.user-menu-trigger'], titulo: 'Tu perfil', texto: 'Ahora lo más importante: tu perfil. Toca <strong>Mis documentos</strong>.', avanza: () => STATE._seccion === 'mi-perfil' || document.getElementById('user-menu-dropdown')?.classList.contains('open') },
   { sel: ['.user-menu-item[onclick*="mi-perfil"]'], opcional: true, titulo: 'Mi Perfil', texto: 'Toca <strong>Mi Perfil</strong>.', avanza: () => STATE._seccion === 'mi-perfil' },
   { sel: ['#sec-habilidades'], titulo: 'Habilidades', texto: '<strong>Habilidades</strong> = lo que sabes hacer, con o sin un papel que lo diga (pilotaje RPAS, termografía, manejo de Megger). Te calificas del 1 al 10, <em>con honestidad</em>: el sistema las usa para elegir a quién asignar.', avanza: 'boton' },
   { sel: ['#sec-certificados'], titulo: 'Certificados', texto: '<strong>Certificados y documentos</strong> = lo que tiene constancia, número o vigencia (DC-3, GWO, licencia, INE). Aquí subes el archivo y su vigencia. Te avisaremos antes de que venzan.', avanza: 'boton' },
@@ -12545,10 +12559,12 @@ const PASOS_TUTORIAL = [
   { sel: ['#doc-nombre-btn'], titulo: 'Elígelo de la lista', texto: 'Igual que con las habilidades: abre la lista.', avanza: () => document.querySelector('#selector-overlay.open #sel-grid') },
   { sel: ['.sel-card'], titulo: 'Busca antes de crear', texto: 'Busca tu certificado. Si ya existe, tócalo; si no, agrégalo como nuevo.', avanza: () => document.getElementById('doc-nombre')?.value },
   { sel: ['#panel-side'], titulo: 'Vigencia y archivo', texto: 'Pon la fecha de vigencia (o marca "no tiene vigencia"), sube la foto o PDF y toca <strong>Guardar</strong>. <em>En la práctica no se sube nada.</em>', avanza: () => T().certificados.length >= 1 },
-  { sel: nav('mis-asignaciones'), titulo: 'Para terminar', texto: 'Regresa a <strong>Mis Asignaciones</strong>.', avanza: 'click' },
-  { sel: [`[onclick*="verProyectoTecnico('${TUT_ID}')"]`], titulo: 'Abre el proyecto', texto: 'Ábrelo otra vez.', avanza: 'click' },
-  { sel: [`button[onclick*="inalizarProyecto('${TUT_ID}'"]`], titulo: 'Finaliza al terminar', texto: 'Cuando el trabajo termine, dale <strong>Finalizar proyecto</strong>. Si no lo haces, el sistema no te puede asignar a otro proyecto.', avanza: () => !!T().proyecto.fecha_fin_real },
-  { titulo: '¡Listo!', texto: 'Ya conoces lo esencial:<br>• Iniciar y finalizar proyectos<br>• Checar entrada y salida<br>• Reportar días sin trabajo e incidencias<br>• Tus habilidades y certificados<br><br>Puedes repetir este tutorial cuando quieras desde el menú de tu foto → <strong>Ver tutorial</strong>.', avanza: 'boton', boton: 'Terminar' },
+  pasoVolverInicio('Para terminar, regresa a Inicio con la flecha <strong>←</strong> o el gesto de atrás.'),
+  { sel: ['.ini-hoy', ...tile('mis-asignaciones')], titulo: 'Tu proyecto de hoy', texto: 'La tarjeta de arriba es tu proyecto en curso. Tócala.', avanza: () => !!document.querySelector(`#panel-overlay.open button[onclick*="inalizarProyecto('${TUT_ID}'"]`) || STATE._seccion === 'mis-asignaciones' },
+  { sel: [`[onclick*="verProyectoTecnico('${TUT_ID}')"]`], opcional: true, titulo: 'Abre el proyecto', texto: 'Ábrelo.', avanza: () => !!document.querySelector(`#panel-overlay.open button[onclick*="inalizarProyecto('${TUT_ID}'"]`) },
+  { sel: [`button[onclick*="inalizarProyecto('${TUT_ID}'"]`], titulo: 'Finaliza al terminar', texto: 'Cuando el trabajo termine en campo, dale <strong>Finalizar trabajo en campo</strong>. Si no lo haces, el sistema no te puede asignar a otro proyecto.', avanza: () => !!document.getElementById('fin-debrief') || !!T().proyecto.fecha_fin_real },
+  { sel: ['#panel-side'], titulo: 'Comentarios para el debrief', texto: 'Puedes dejar <strong>comentarios u observaciones</strong> de cómo fue el proyecto (es opcional y se pueden agregar después). Toca <strong>Finalizar</strong>.', avanza: () => !!T().proyecto.fecha_fin_real },
+  { titulo: '¡Listo!', texto: 'Ya conoces lo esencial:<br>• Todo desde <strong>Inicio</strong>; la flecha ← o el gesto te regresan<br>• Iniciar y finalizar proyectos (con comentarios)<br>• Checar entrada y salida, y reportar descansos<br>• Registrar gastos e incidencias<br>• Tus habilidades y certificados<br><br>Puedes repetir este tutorial cuando quieras desde el menú de tu foto → <strong>Ver tutorial</strong>.', avanza: 'boton', boton: 'Terminar' },
 ];
 
 // ── Motor ──────────────────────────────────────────────────────────────────
