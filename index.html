@@ -932,6 +932,11 @@ tbody tr:hover .td-action i{color:var(--text2)}
 .chk-desc{display:flex;gap:10px;align-items:flex-start;text-align:left;max-width:420px;margin:14px auto 0;background:rgba(124,58,237,.12);border:1px solid rgba(167,139,250,.45);border-radius:12px;padding:10px 12px;color:var(--text)}
 .chk-desc>i{font-size:22px;color:#a78bfa;flex-shrink:0;margin-top:1px}.chk-desc b{display:block;font-size:13px}.chk-desc span{display:block;font-size:11.5px;color:var(--text2);margin-top:2px;line-height:1.4}
 .btn-checar.en-descanso{background:transparent!important;color:var(--text)!important;border:1.5px solid var(--border2)!important;box-shadow:none!important}
+/* Vista técnico: todo se navega desde Inicio; sin barra lateral ni menú hamburguesa */
+#btn-atras{display:none}html.vista-tec.sec-no-inicio #btn-atras{display:inline-flex!important}
+html.vista-tec .sidebar,html.vista-tec #sidebar-fondo,html.vista-tec .topbar-menu-btn[onclick="toggleSidebar()"]{display:none!important}
+html.vista-tec .mobile-nav{display:none!important}
+.user-menu-item.um-tema{display:none}html.vista-tec .user-menu-item.um-tema{display:flex}
 .ini-check.libre{background:var(--surface);border:1px solid var(--border2);color:var(--text)}
 .ini-check.libre small{color:var(--text2)}.ini-check.libre b{color:var(--text)}.ini-check.libre .ini-check-ic{background:var(--surface2);color:var(--text2)}.ini-check.libre .ini-check-fl{color:var(--text3)}
 .ini-check.stby{background:linear-gradient(135deg,#d97706,#92400e)}
@@ -1339,6 +1344,11 @@ tbody tr:hover .td-action i{color:var(--text2)}
   .topbar-right .btn{font-size:0;gap:0;padding:7px 9px;min-height:34px}
   .topbar-right .btn i{font-size:17px;margin:0}
 
+  /* Tarjetas de resumen: siempre caben a lo ancho (2 por renglón; la última sola ocupa todo) */
+  .stats-grid,.stats-grid.stats-5,.stats-grid.stats-6{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .stats-grid>.stat-card{min-width:0}
+  .stats-grid:not(.eq-stats)>.stat-card:last-child:nth-child(odd){grid-column:1/-1}
+  .stats-grid.eq-stats{grid-template-columns:repeat(3,minmax(0,1fr))!important}
   /* Tablas: se desplazan de lado en vez de cortarse; encabezado en columna */
   .table-section{overflow-x:auto;-webkit-overflow-scrolling:touch}
   /* Proyectos: la sección no se desliza; solo la tabla. Las pestañas se acomodan sin deslizar */
@@ -1982,6 +1992,7 @@ html.layout-moderno .stat-card.c-purple{border-left-color:var(--border)}
       <div class="topbar">
         <div style="display:flex;align-items:center;gap:10px">
           <button class="topbar-menu-btn" onclick="toggleSidebar()" aria-label="Menú"><i class="ti ti-menu-2" aria-hidden="true"></i></button>
+          <button class="topbar-menu-btn" id="btn-atras" onclick="irAtras()" aria-label="Atrás"><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
           <div class="page-title" id="page-title">
             <i class="ti ti-home" aria-hidden="true"></i>
             <span id="page-title-text">Inicio</span>
@@ -2001,6 +2012,7 @@ html.layout-moderno .stat-card.c-purple{border-left-color:var(--border)}
                   <div class="user-nm" id="sb-name">Usuario</div>
                   <div class="user-rol" id="sb-rol">Cargando...</div>
                 </div>
+                <div class="user-menu-item um-tema" onclick="toggleTema();toggleUserMenu()"><i class="ti ti-moon" aria-hidden="true"></i> Modo claro / oscuro</div>
                 <div class="user-menu-item" id="um-mi-perfil" onclick="showSection('mi-perfil');toggleUserMenu()"><i class="ti ti-user-circle" aria-hidden="true"></i> Mi Perfil</div>
                 <div class="user-menu-item" onclick="switchModo();toggleUserMenu()" id="um-switch-modo" style="display:none"><i class="ti ti-arrows-exchange" aria-hidden="true"></i> <span id="um-switch-label">Vista Técnico</span></div>
                 <div class="user-menu-item" onclick="showSection('bitacora');toggleUserMenu()" id="um-bitacora" style="display:none"><i class="ti ti-history" aria-hidden="true"></i> Bitácora de cambios</div>
@@ -2262,6 +2274,7 @@ function aplicarTokenNuevo(yo) {
 
 // ─── INIT ────────────────────────────────────────────────────────────────────
 async function initApp() {
+  NAV.pila = []; armarAtras();
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').classList.add('visible');
   const av = (STATE.user.nombre || 'U').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
@@ -2644,7 +2657,7 @@ const RENDERERS = {
 // Abre Evaluar con el proyecto ya cargado (sin pasar por el selector)
 function irAEvaluar(pid) {
   STATE._evalPid = pid; STATE._evalModoPid = pid; STATE._entrandoDirecto = true;
-  try { history.replaceState(null, '', `#/proyectos/${encodeURIComponent(pid)}/evaluar`); } catch (e) {}
+  try { history.replaceState(history.state, '', `#/proyectos/${encodeURIComponent(pid)}/evaluar`); } catch (e) {}
   showSection('evaluar');
 }
 // Ruta en la dirección: #/proyectos/PRY-XXXX/evaluar
@@ -2653,12 +2666,19 @@ function pidDeRutaEvaluar() {
   return m ? decodeURIComponent(m[1]) : null;
 }
 function showSection(sec) {
+  if (!NAV.volviendo && STATE.currentSection && STATE.currentSection !== sec) {
+    NAV.pila.push(STATE.currentSection); if (NAV.pila.length > 40) NAV.pila.shift();
+  }
+  NAV.volviendo = false;
   STATE._seccion = sec;
+  const vistaTec = esVistaTecnico();
+  document.documentElement.classList.toggle('vista-tec', vistaTec);
+  document.documentElement.classList.toggle('sec-no-inicio', sec !== 'inicio');
   // Entrar a Evaluar desde el menú = modo normal (con selector); desde un proyecto = modo directo
   if (sec === 'evaluar' && !STATE._entrandoDirecto) STATE._evalModoPid = null;
   STATE._entrandoDirecto = false;
   if (!(sec === 'evaluar' && STATE._evalModoPid) && /^#\/proyectos\//.test(location.hash || '')) {
-    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) {}
   }
   if (window.innerWidth <= 768) cerrarSidebarMovil();   // al elegir una opción del menú en celular, se cierra
   document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(el => {
@@ -2671,6 +2691,53 @@ function showSection(sec) {
   if (RENDERERS[sec]) RENDERERS[sec]();
   if (window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('mobile-open');
 }
+
+// ─── ATRÁS (gesto o botón del celular) ───────────────────────────────────────
+// La app guarda una entrada "trampa" en el historial: el gesto de atrás cae en ella y la app decide
+// qué hacer (cerrar lo que esté abierto o regresar a la pantalla anterior). Solo sale de la app
+// cuando ya está en la pantalla principal sin nada abierto.
+const NAV = { pila: [], volviendo: false };
+const esVistaTecnico = () => STATE.rol === 'tecnico' || !!STATE.modoTecnico;
+const seccionPrincipal = () => esVistaTecnico() ? 'inicio' : 'mapa';
+function armarAtras() {
+  try {
+    if (!history.state || !history.state.wsBase) history.replaceState({ ...(history.state || {}), wsBase: 1 }, '', location.href);
+    history.pushState({ wsTrap: 1 }, '', location.href);
+  } catch (e) {}
+}
+function manejarAtras() {
+  // 1) Lo que esté abierto encima, de arriba hacia abajo
+  const fs = document.getElementById('av-fs');
+  if (fs && fs.style.display !== 'none' && fs.innerHTML) { cerrarMapaFs(false); return true; }
+  const ub = document.getElementById('av-ubic');
+  if (ub && ub.style.display !== 'none' && ub.innerHTML) { cerrarUbicadorAvance(); return true; }
+  const modales = [...document.querySelectorAll('.modal-overlay.open')].filter(m => !m.closest('#cambio-obligatorio') && m.id !== 'cambio-obligatorio' && !m.dataset.sinAtras);
+  if (modales.length) {
+    const m = modales[modales.length - 1];
+    if (m.id === 'selector-overlay') cerrarSelectorTerminos(); else m.classList.remove('open');
+    return true;
+  }
+  if (document.getElementById('panel-overlay')?.classList.contains('open')) {
+    if (typeof _confirmarSalidaPanel === 'function' && !_confirmarSalidaPanel()) return true;
+    document.getElementById('panel-overlay').classList.remove('open'); STATE._panelDirty = false; return true;
+  }
+  const dd = ['user-menu-dropdown', 'notif-dropdown'].map(id => document.getElementById(id)).find(el => el?.classList.contains('open'));
+  if (dd) { dd.classList.remove('open'); return true; }
+  if (document.getElementById('sidebar')?.classList.contains('mobile-open')) { cerrarSidebarMovil(); return true; }
+  // 2) Pantalla anterior; si no hay, la principal; en la principal, sale
+  const actual = STATE.currentSection;
+  while (NAV.pila.length && NAV.pila[NAV.pila.length - 1] === actual) NAV.pila.pop();
+  const previa = NAV.pila.pop();
+  if (previa) { NAV.volviendo = true; showSection(previa); return true; }
+  if (actual && actual !== seccionPrincipal()) { NAV.volviendo = true; showSection(seccionPrincipal()); return true; }
+  return false;
+}
+function irAtras() { if (history.state && history.state.wsTrap) history.back(); else if (manejarAtras()) armarAtras(); }
+window.addEventListener('popstate', e => {
+  if (!STATE.token || (e.state && e.state.wsTrap)) return;
+  if (manejarAtras()) { try { history.pushState({ wsTrap: 1 }, '', location.href); } catch (er) {} }
+  else history.back();   // ya en la principal sin nada abierto: sale de la app
+});
 
 function toggleSidebar() {
   const sb = document.getElementById('sidebar');
@@ -6675,7 +6742,7 @@ async function abrirEquipoDeRuta() {
   let id = idEquipoDeRuta();
   try { id = id || sessionStorage.getItem('ws_qr_eq'); sessionStorage.removeItem('ws_qr_eq'); } catch (e) {}
   if (!id) return;
-  if (idEquipoDeRuta()) history.replaceState(null, '', location.pathname + location.search);
+  if (idEquipoDeRuta()) history.replaceState(history.state, '', location.pathname + location.search);
   const eq = await refrescarEquipo(id);
   if (!eq) { toast('No se encontró ese equipo', 'error'); return; }
   await Promise.all([loadProyectos(true), loadEquipos()]);
@@ -9992,7 +10059,8 @@ async function renderInicioTecnico() {
         : { t: 'Descanso solicitado para hoy', s: 'Esperando aprobación · toca si sí vas a trabajar', c: 'descp', ic: 'zzz' }) : null)(descansoDelDia(misInact, hoyIso))
     || (sHoy => sHoy ? { t: 'Hoy en standby', s: `${escHtml(sHoy.proyecto_nombre || '')} · no necesitas checar; si vas a sitio, checa normal`, c: 'stby', ic: 'player-pause' } : null)(standbyDelDia(misInact, hoyIso))
     || (enCurso.length ? { t: 'Checar entrada', s: 'Sin checada hoy · toca para registrar', c: '' }
-      : { t: 'Sin proyecto en campo hoy', s: 'No necesitas checar · toca si vas a trabajar', c: 'libre', ic: 'clock-pause' });
+      : (pI => pI ? { t: 'Checar entrada', s: `${String(pI.fecha_inicio).slice(0, 10) === hoyIso ? 'Inicia hoy' : 'Ya debía iniciar'}: ${escHtml(pI.nombre)}`, c: '' } : null)(proximos.find(p => p.fecha_inicio && String(p.fecha_inicio).slice(0, 10) <= hoyIso))
+      || { t: 'Sin proyecto en campo hoy', s: 'No necesitas checar · toca si vas a trabajar', c: 'libre', ic: 'clock-pause' });
   // Documentos por vencer (30 días) o vencidos
   const en30 = isoLocal(new Date(Date.now() + 30 * 86400000));
   const docsAlerta = (STATE.perfil_docs || []).filter(d => d.vigencia && d.vigencia <= en30).length;
@@ -15848,16 +15916,21 @@ async function guardarCambioObligatorio() {
 async function renderMiGantt() {
   await loadProyectos();
   const empId = STATE.user?.empleado_id;
-  const pry = STATE.proyectos.filter(p => (p.tecnicos_asignados||[]).includes(empId));
+  // Solo lo que está en curso o viene: los finalizados, cancelados o ya vencidos no saturan el calendario
+  const hoyIsoMg = isoLocal(new Date());
+  const pry = STATE.proyectos.filter(p => (p.tecnicos_asignados||[]).includes(empId) && !p.fecha_fin_real
+    && !['completado', 'cancelado'].includes(p.estado) && (p.estado === 'pausado' || proyectoIniciado(p) || !p.fecha_fin_estimada || p.fecha_fin_estimada >= hoyIsoMg))
+    .sort((a, b) => String(a.fecha_inicio || '').localeCompare(String(b.fecha_inicio || '')));
   const today = new Date();
   const dias = 30;
-  const cols = Array.from({length:dias}, (_,i) => { const d = new Date(today); d.setDate(d.getDate()-7+i); d.setHours(0,0,0,0); return d; });
+  // Empieza ayer: hoy queda a la vista (en celular la columna de nombres ocupa casi media pantalla)
+  const cols = Array.from({length:dias}, (_,i) => { const d = new Date(today); d.setDate(d.getDate()-1+i); d.setHours(0,0,0,0); return d; });
   const hoy00 = new Date(today); hoy00.setHours(0,0,0,0);
   const horaHoyPct = ((today.getHours()*60+today.getMinutes())/1440*100).toFixed(1);
   html(`
     <div class="table-section">
-      <div class="table-header"><span class="table-title">MIS PROYECTOS — 30 DÍAS</span><button class="btn btn-primary btn-sm" onclick="abrirCalendarioMensual('${empId}','${(STATE.user?.nombre||'Mi calendario').replace(/'/g,"\\'")}',0)"><i class="ti ti-calendar" aria-hidden="true"></i> Ver calendario mensual</button></div>
-      ${pry.length===0?'<div class="empty-state"><i class="ti ti-calendar-off" aria-hidden="true"></i><p>Sin proyectos asignados</p></div>':`
+      <div class="table-header"><span class="table-title">MIS PROYECTOS — PRÓXIMOS 30 DÍAS</span><button class="btn btn-primary btn-sm" onclick="abrirCalendarioMensual('${empId}','${(STATE.user?.nombre||'Mi calendario').replace(/'/g,"\\'")}',0)"><i class="ti ti-calendar" aria-hidden="true"></i> Ver calendario mensual</button></div>
+      ${pry.length===0?'<div class="empty-state"><i class="ti ti-calendar-off" aria-hidden="true"></i><p>Sin proyectos en curso ni próximos</p></div>':`
       <div class="gantt-wrap">
         <table class="gantt-table">
           <thead><tr>
